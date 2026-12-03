@@ -1,4 +1,4 @@
-package io.github.kipinskipiotr.velocity.file;
+package io.github.kipinskipiotr.velocity.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,6 +44,13 @@ class LoadRequestParserTest {
         assertThatThrownBy(() -> parser.parse("{\"id\":\"1\","))
                 .isInstanceOf(InvalidLoadRequestException.class)
                 .hasMessageStartingWith("malformed JSON");
+    }
+
+    @Test
+    void rejectsJsonNull() {
+        assertThatThrownBy(() -> parser.parse("null"))
+                .isInstanceOf(InvalidLoadRequestException.class)
+                .hasMessage("load request is missing");
     }
 
     @Test

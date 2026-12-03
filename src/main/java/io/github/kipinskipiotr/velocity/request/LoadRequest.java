@@ -1,8 +1,8 @@
-package io.github.kipinskipiotr.velocity.file;
+package io.github.kipinskipiotr.velocity.request;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-record LoadRequest(
+public record LoadRequest(
         String id,
         @JsonProperty("customer_id") String customerId,
         @JsonProperty("load_amount") String loadAmount,

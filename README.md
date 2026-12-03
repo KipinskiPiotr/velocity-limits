@@ -1,6 +1,6 @@
 # Velocity Limits
 
-A Spring Boot application that accepts or declines attempts to load funds into customer accounts, based on per-customer velocity limits:
+A Spring Boot application that accepts or declines attempts to load funds into customer accounts, from a file or over a REST API, based on per-customer velocity limits:
 
 - at most **$5,000** loaded per day,
 - at most **$20,000** loaded per week,
@@ -31,6 +31,24 @@ java -jar target/velocity-limits-1.0.0.jar --input=samples/input.txt > output.tx
 diff <(tr -d '\r' < samples/expected-output.txt) output.txt && echo identical
 ```
 
+### REST API
+
+Without `--input` the application runs as a web service on port 8080 (in-memory database, so the state is lost on restart):
+
+```bash
+java -jar target/velocity-limits-1.0.0.jar
+
+curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
+  -d '{"id":"15887","customer_id":"528","load_amount":"$3318.47","time":"2000-01-01T00:00:00Z"}'
+```
+
+| Case | Response |
+|---|---|
+| Accepted or declined | `200` with `{"id":"15887","customer_id":"528","accepted":true}` |
+| Duplicate `id` of the customer, same amount and time | `200` with the first decision and header `Idempotent-Replayed: true` |
+| Duplicate `id` of the customer, different amount or time | `422` problem detail |
+| Invalid request | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
+
 ## Tests
 
 ```bash
@@ -39,6 +57,8 @@ diff <(tr -d '\r' < samples/expected-output.txt) output.txt && echo identical
 
 - Unit tests for the time windows, the limit rules, `LoadAttempt` invariants and the input parser.
 - Spring Boot tests of `FundLoadService` against the in-memory database (scenarios from the task, day and week boundaries, duplicates, per-customer limits).
+- Concurrency tests: 10 parallel attempts of one customer accept at most 3 loads, and 10 parallel duplicates are decided once.
+- MockMvc tests of the REST endpoint: decisions, duplicate replay, duplicate with a different payload, invalid requests.
 - An end-to-end test that runs the application on `samples/input.txt` and compares the result with `samples/expected-output.txt` line by line.
 
 CI (GitHub Actions) runs `./mvnw verify` on every push to `main` and every pull request.
@@ -46,40 +66,49 @@ CI (GitHub Actions) runs `./mvnw verify` on every push to `main` and every pull 
 ## Design
 
 ```
-input line ──> LoadRequestParser ──> LoadAttempt ──> FundLoadService ──> ProcessingResult ──> output line
-               (file adapter)                         │                   (Decided | Duplicate)
-                                                      ├─ LoadAttemptRepository   (JdbcClient, H2)
-                                                      ├─ CustomerLimitsProvider  (limits of the customer)
-                                                      └─ VelocityLimitsChecker   (VelocityRule × 3)
+input line   ──┐                                                                                   ┌─> output line
+               ├─> LoadRequestParser ──> LoadAttempt ──> FundLoadService ──> ProcessingResult ─────┤
+POST request ──┘                                         │                   (Decided | Duplicate) └─> HTTP response
+                                                         ├─ LoadAttemptRepository   (JdbcClient, H2, row lock)
+                                                         ├─ CustomerLimitsProvider  (limits of the customer)
+                                                         └─ VelocityLimitsChecker   (VelocityRule × 3)
 ```
 
 | Package | Responsibility |
 |---|---|
-| `file` | Input adapter: parses lines, writes one decision per line, `--input` / `--output` handling. |
-| `load` | `FundLoadService`: one transaction per attempt; duplicate check, activity query, decision, persistence. |
+| `file` | File adapter: reads lines, writes one decision per line, `--input` / `--output` handling. |
+| `api` | REST adapter: `POST /api/v1/loads`, duplicate replay, `400` / `422` problem details. |
+| `request` | Request format shared by both adapters: JSON fields, validation of `id`, amount and time, response. |
+| `load` | `FundLoadService`: one transaction per attempt; customer lock, duplicate check, activity query, decision, persistence. |
 | `limits` | Limit values and rules. Rules are pure functions, unaware of the database. |
 
 `FundLoadService.process()` per attempt:
 
-1. If the customer already has an attempt with the same `id`, return the first decision (`Duplicate`).
-2. Get the customer's limits from `CustomerLimitsProvider`.
-3. Sum the customer's **accepted** loads in the day and the week of the attempt with one query.
-4. Run the rules in order (daily count, daily amount, weekly amount); the first broken one declines the load.
-5. Store the attempt, accepted or declined, with the decline reason.
+1. Create the customer row if missing and lock it (`SELECT ... FOR UPDATE`), so attempts of one customer run one at a time.
+2. If the customer already has an attempt with the same `id`, return the first decision (`Duplicate`, or `ConflictingDuplicate` when the amount or time differs).
+3. Get the customer's limits from `CustomerLimitsProvider`.
+4. Sum the customer's **accepted** loads in the day and the week of the attempt with one query.
+5. Run the rules in order (daily count, daily amount, weekly amount); the first broken one declines the load.
+6. Store the attempt, accepted or declined, with the decline reason.
 
 ### Database
 
-An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway. One table, `load_attempt`, stores every processed attempt:
+An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
+
+`customer` has one row per customer and exists to be locked. `load_attempt` stores every processed attempt:
 
 - `UNIQUE (customer_id, load_id)` backs up the duplicate check at the database level.
 - `NUMERIC(19, 2)` amount with `CHECK (amount > 0)`.
 - `decline_reason` is required exactly when `accepted` is false (`CHECK`).
 - Index on `(customer_id, attempted_at)` serves the day and week query as a single range scan.
+- Foreign key to `customer`.
 
 ## Decisions and assumptions
 
 - **Duplicates are detected per customer, by `(customer_id, id)`.** The task says a load id is repeated "for a particular user", and the sample input reuses the same `id` for different customers. Deduplicating by `id` alone would skip 15 valid loads in the sample, and 3 later decisions would change as a result.
-- **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. A payments API would typically reject such a request instead (e.g. `409` / `422`).
+- **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. The service reports it as `ConflictingDuplicate`: the file skips it like any duplicate, the API answers `422`, so the client learns that its request was not processed. A retry with the same payload gets the first decision again (`200`), so a client retrying after a timeout gets the same answer.
+- **Attempts of one customer are serialized with a row lock.** Without it, two concurrent requests could both read the same activity and both pass a limit, or both insert the same `id`. Locking a `customer` row (instead of e.g. a Java lock) also works across several instances of the service, and attempts of different customers do not wait for each other. The lock is in the service, so every adapter gets it.
+- **A decline is a `200`, not an error.** The request was valid and processed; `accepted: false` is the result.
 - **Only accepted loads count towards the limits**, including the 3 loads per day limit ("loads performed"). Declined attempts are still stored for auditing and troubleshooting.
 - **Reaching a limit exactly is allowed**: $5,000 in a day is accepted, $5,000.01 is not.
 - **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. The input is assumed to be in chronological order, as the task states.
@@ -92,6 +121,7 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway. O
 ## Error handling and logging
 
 - An invalid line (malformed JSON, missing field, id longer than 64 characters, amount not like `$123.45` or not positive, invalid timestamp) produces a `WARN` with the line number and the reason.
+- The API rejects the same invalid requests with a `400` problem detail and logs invalid field values as `WARN`.
 - Every log line written while processing a line carries its number (`[line=42]`), including logs from the service.
 - Declined loads are logged at `INFO` with the reason, the amount and the customer's current activity; accepted loads at `DEBUG`.
 - A summary is logged at the end: accepted, declined, duplicates and invalid lines.
@@ -119,8 +149,9 @@ ORDER BY attempted_at;
 
 What I would add before running this as a real service:
 
-- **Concurrency.** The check-then-insert in `FundLoadService` is safe for the sequential file input, but two concurrent requests for the same customer could both pass the limits. A per-customer row lock (`SELECT ... FOR UPDATE` on a customer row) inside the existing transaction would serialize them without blocking other customers. The lock belongs in the service, so every input adapter gets it.
-- **Real-time API.** A `POST /loads` endpoint (or a Kafka consumer partitioned by `customer_id`, which also keeps per-customer ordering) would be another thin adapter on top of `FundLoadService`.
+- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, and there is no timeout, so a burst of requests of one customer could use up the pool and delay other customers. On PostgreSQL I would set `lock_timeout` (answering `503` / `429` when it expires) and limit concurrent requests per customer; partitioning by `customer_id` (below) removes the contention altogether.
+- **Kafka consumer** partitioned by `customer_id`, which also keeps per-customer ordering, as another thin adapter on top of `FundLoadService`.
+- **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.
 - **Limits per plan** from the account service, cached, behind `CustomerLimitsProvider`.
 - **Multiple currencies**: a currency column, scale from `Currency.getDefaultFractionDigits()` and limits per currency.
