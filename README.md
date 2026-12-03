@@ -55,7 +55,7 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 ./mvnw verify
 ```
 
-- Unit tests for the time windows, the limit rules, `LoadAttempt` invariants and the input parser.
+- Unit tests for `Money`, the time windows, the limit rules, `LoadAttempt` and `VelocityLimits` invariants and the input parser.
 - Spring Boot tests of `FundLoadService` against the in-memory database (scenarios from the task, day and week boundaries, duplicates, per-customer limits).
 - Concurrency tests: 10 parallel attempts of one customer accept at most 3 loads, and 10 parallel duplicates are decided once.
 - MockMvc tests of the REST endpoint: decisions, duplicate replay, duplicate with a different payload, invalid requests.
@@ -81,6 +81,7 @@ POST request ──┘                                         │              
 | `request` | Request format shared by both adapters: JSON fields, validation of `id`, amount and time, response. |
 | `load` | `FundLoadService`: one transaction per attempt; customer lock, duplicate check, activity query, decision, persistence. |
 | `limits` | Limit values and rules. Rules are pure functions, unaware of the database. |
+| `money` | `Money` value object used for every amount. |
 
 `FundLoadService.process()` per attempt:
 
@@ -112,8 +113,9 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 - **Only accepted loads count towards the limits**, including the 3 loads per day limit ("loads performed"). Declined attempts are still stored for auditing and troubleshooting.
 - **Reaching a limit exactly is allowed**: $5,000 in a day is accepted, $5,000.01 is not.
 - **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. The input is assumed to be in chronological order, as the task states.
-- **Amounts are `BigDecimal`**, compared with `compareTo`. Only USD is supported, so amounts with more than 2 decimal places are rejected. `long` cents would also work, but currencies differ in minor units (JPY 0, BHD 3), so a decimal with an explicit currency is the more general model.
-- **Limits come from configuration** (`velocity.limits.*`, validated at startup) through `CustomerLimitsProvider.limitsFor(customerId)`. Real limits would depend on the customer's plan, which this service does not own; the interface is where a lookup in the account service would plug in.
+- **Every amount is a `Money` value object**: load amounts, limits and sums of accepted loads. It wraps a `BigDecimal` kept at a scale of 2, so `5000`, `5000.0` and `5000.00` are equal (`BigDecimal.equals` would say they are not), and fractions of cents are rejected in one place. Rules read as `activity.dailyAmount().plus(amount).isGreaterThan(limits.dailyAmount())`. `long` cents would also work, but currencies differ in minor units (JPY 0, BHD 3), so a decimal that can carry its currency is the more general model.
+- **`Money` has no currency yet.** The input only has `$` amounts, and the database and limits are USD only, so a currency field would always be USD. Multiple currencies would add `Currency` to `Money` (scale from `Currency.getDefaultFractionDigits()`, `plus` and comparisons rejecting different currencies), a currency column and limits per currency. Exchange rates would be needed only if a load in one currency had to count towards a limit in another.
+- **Limits come from configuration** (`velocity.limits.*`; `VelocityLimits` rejects non-positive limits, so the application fails at startup) through `CustomerLimitsProvider.limitsFor(customerId)`. Real limits would depend on the customer's plan, which this service does not own; the interface is where a lookup in the account service would plug in.
 - **Plain SQL through `JdbcClient` instead of JPA.** The core query is an aggregation over a time range, which reads best as SQL, and there are no relationships or object graphs that an ORM would help with.
 - **Invalid input lines are logged and skipped** (no output line), and processing continues. Any other failure, e.g. a database error, stops processing, because every later decision depends on the state left by earlier ones. This approach was confirmed with the hiring team.
 - **When several limits are broken, the first rule in order is stored** as the decline reason.
@@ -154,7 +156,7 @@ What I would add before running this as a real service:
 - **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.
 - **Limits per plan** from the account service, cached, behind `CustomerLimitsProvider`.
-- **Multiple currencies**: a currency column, scale from `Currency.getDefaultFractionDigits()` and limits per currency.
+- **Multiple currencies**: see the `Money` decision above.
 - **Out-of-order events**: decisions already made are not revisited; ordering would have to be guaranteed per customer upstream.
 - **Observability**: metrics for accepted, declined (by reason) and invalid loads, and structured JSON logs.
 - **Data protection**: customer ids and amounts in logs may need masking depending on the compliance requirements.
