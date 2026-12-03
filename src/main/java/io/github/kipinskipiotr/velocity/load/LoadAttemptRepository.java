@@ -2,6 +2,7 @@ package io.github.kipinskipiotr.velocity.load;
 
 import io.github.kipinskipiotr.velocity.limits.CustomerActivity;
 import io.github.kipinskipiotr.velocity.limits.DeclineReason;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -44,7 +45,7 @@ class LoadAttemptRepository {
                         new LoadAttempt(
                                 rs.getString("load_id"),
                                 rs.getString("customer_id"),
-                                rs.getBigDecimal("amount"),
+                                new Money(rs.getBigDecimal("amount")),
                                 rs.getObject("attempted_at", OffsetDateTime.class).toInstant()),
                         new LoadDecision(
                                 rs.getString("load_id"),
@@ -74,8 +75,8 @@ class LoadAttemptRepository {
                 .param("weekStart", utc(windows.weekStart()))
                 .param("weekEnd", utc(windows.weekEnd()))
                 .query((rs, rowNum) -> new CustomerActivity(
-                        rs.getBigDecimal("daily_amount"),
-                        rs.getBigDecimal("weekly_amount"),
+                        new Money(rs.getBigDecimal("daily_amount")),
+                        new Money(rs.getBigDecimal("weekly_amount")),
                         rs.getInt("daily_count")))
                 .single();
     }
@@ -87,7 +88,7 @@ class LoadAttemptRepository {
                         """)
                 .param("loadId", attempt.loadId())
                 .param("customerId", attempt.customerId())
-                .param("amount", attempt.amount())
+                .param("amount", attempt.amount().value())
                 .param("attemptedAt", utc(attempt.time()))
                 .param("accepted", decision.accepted())
                 .param("declineReason", decision.declineReason() == null ? null : decision.declineReason().name())

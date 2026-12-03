@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.kipinskipiotr.velocity.load.LoadAttempt;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,14 +22,14 @@ class LoadRequestParserTest {
 
         assertThat(attempt.loadId()).isEqualTo("15887");
         assertThat(attempt.customerId()).isEqualTo("528");
-        assertThat(attempt.amount()).isEqualByComparingTo("3318.47");
+        assertThat(attempt.amount()).isEqualTo(Money.of("3318.47"));
         assertThat(attempt.time()).isEqualTo(Instant.parse("2000-01-01T00:00:00Z"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"$100", "$100.5", "$0.01"})
     void acceptsAmountsWithUpToTwoDecimals(String amount) {
-        assertThat(parser.parse(line("1", "1", amount, "2000-01-01T00:00:00Z")).amount().signum()).isPositive();
+        assertThat(parser.parse(line("1", "1", amount, "2000-01-01T00:00:00Z")).amount().isPositive()).isTrue();
     }
 
     @ParameterizedTest

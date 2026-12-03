@@ -2,7 +2,7 @@ package io.github.kipinskipiotr.velocity.load;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -42,7 +42,7 @@ class FundLoadServiceConcurrencyTest {
     @Test
     void acceptsAtMostThreeConcurrentLoadsOfOneCustomer() throws Exception {
         List<ProcessingResult> results = runConcurrently(i ->
-                new LoadAttempt("load-" + i, customerId, new BigDecimal("100.00"), TIME));
+                new LoadAttempt("load-" + i, customerId, Money.of("100.00"), TIME));
 
         assertThat(results).filteredOn(result -> result.decision().accepted()).hasSize(3);
     }
@@ -50,7 +50,7 @@ class FundLoadServiceConcurrencyTest {
     @Test
     void decidesConcurrentDuplicatesOnlyOnce() throws Exception {
         List<ProcessingResult> results = runConcurrently(i ->
-                new LoadAttempt("same-load", customerId, new BigDecimal("100.00"), TIME));
+                new LoadAttempt("same-load", customerId, Money.of("100.00"), TIME));
 
         assertThat(results).filteredOn(ProcessingResult.Decided.class::isInstance).hasSize(1);
         assertThat(results).filteredOn(ProcessingResult.Duplicate.class::isInstance).hasSize(THREADS - 1);

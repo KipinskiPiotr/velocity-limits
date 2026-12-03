@@ -3,7 +3,7 @@ package io.github.kipinskipiotr.velocity.load;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kipinskipiotr.velocity.limits.DeclineReason;
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -156,6 +156,6 @@ class FundLoadServiceTest {
     }
 
     private static LoadAttempt load(String loadId, String customerId, String amount, String time) {
-        return new LoadAttempt(loadId, customerId, new BigDecimal(amount), Instant.parse(time));
+        return new LoadAttempt(loadId, customerId, Money.of(amount), Instant.parse(time));
     }
 }

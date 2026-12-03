@@ -1,6 +1,6 @@
 package io.github.kipinskipiotr.velocity.limits;
 
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.util.Optional;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
 class WeeklyAmountRule implements VelocityRule {
 
     @Override
-    public Optional<DeclineReason> check(BigDecimal amount, CustomerActivity activity, VelocityLimits limits) {
-        return activity.weeklyAmount().add(amount).compareTo(limits.weeklyAmount()) > 0
+    public Optional<DeclineReason> check(Money amount, CustomerActivity activity, VelocityLimits limits) {
+        return activity.weeklyAmount().plus(amount).isGreaterThan(limits.weeklyAmount())
                 ? Optional.of(DeclineReason.WEEKLY_AMOUNT_EXCEEDED)
                 : Optional.empty();
     }
