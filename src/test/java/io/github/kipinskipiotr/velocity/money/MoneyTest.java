@@ -36,7 +36,7 @@ class MoneyTest {
     @Test
     void knowsWhetherItIsPositive() {
         assertThat(Money.of("0.01").isPositive()).isTrue();
-        assertThat(Money.ZERO.isPositive()).isFalse();
+        assertThat(Money.of("0").isPositive()).isFalse();
         assertThat(Money.of("-1").isPositive()).isFalse();
     }
 

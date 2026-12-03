@@ -11,8 +11,6 @@ public record Money(BigDecimal value) implements Comparable<Money> {
 
     private static final int SCALE = 2;
 
-    public static final Money ZERO = new Money(BigDecimal.ZERO);
-
     public Money {
         Objects.requireNonNull(value, "value");
         if (value.stripTrailingZeros().scale() > SCALE) {
