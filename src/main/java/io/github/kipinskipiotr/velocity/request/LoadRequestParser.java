@@ -1,4 +1,4 @@
-package io.github.kipinskipiotr.velocity.file;
+package io.github.kipinskipiotr.velocity.request;
 
 import io.github.kipinskipiotr.velocity.load.LoadAttempt;
 import java.math.BigDecimal;
@@ -11,19 +11,25 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class LoadRequestParser {
+public class LoadRequestParser {
 
     private static final int MAX_ID_LENGTH = 64;
     private static final Pattern AMOUNT = Pattern.compile("^\\$(\\d{1,15}(\\.\\d{1,2})?)$");
 
     private final JsonMapper jsonMapper;
 
-    LoadRequestParser(JsonMapper jsonMapper) {
+    public LoadRequestParser(JsonMapper jsonMapper) {
         this.jsonMapper = jsonMapper;
     }
 
-    LoadAttempt parse(String line) {
-        LoadRequest request = readJson(line);
+    public LoadAttempt parse(String line) {
+        return toAttempt(readJson(line));
+    }
+
+    public LoadAttempt toAttempt(LoadRequest request) {
+        if (request == null) {
+            throw new InvalidLoadRequestException("load request is missing");
+        }
         return new LoadAttempt(
                 requireId(request.id(), "id"),
                 requireId(request.customerId(), "customer_id"),
