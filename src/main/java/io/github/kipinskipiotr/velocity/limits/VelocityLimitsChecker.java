@@ -1,6 +1,6 @@
 package io.github.kipinskipiotr.velocity.limits;
 
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -15,7 +15,7 @@ public class VelocityLimitsChecker {
     }
 
     /** Returns the reason from the first rule, in {@code @Order}, that the load would break. */
-    public Optional<DeclineReason> firstViolation(BigDecimal amount, CustomerActivity activity, VelocityLimits limits) {
+    public Optional<DeclineReason> firstViolation(Money amount, CustomerActivity activity, VelocityLimits limits) {
         return rules.stream()
                 .map(rule -> rule.check(amount, activity, limits))
                 .flatMap(Optional::stream)

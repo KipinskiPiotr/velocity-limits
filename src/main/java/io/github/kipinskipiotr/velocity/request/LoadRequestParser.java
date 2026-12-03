@@ -1,7 +1,7 @@
 package io.github.kipinskipiotr.velocity.request;
 
 import io.github.kipinskipiotr.velocity.load.LoadAttempt;
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Matcher;
@@ -55,7 +55,7 @@ public class LoadRequestParser {
         return value;
     }
 
-    private static BigDecimal parseAmount(String value) {
+    private static Money parseAmount(String value) {
         if (value == null) {
             throw new InvalidLoadRequestException("load_amount is missing");
         }
@@ -63,8 +63,8 @@ public class LoadRequestParser {
         if (!matcher.matches()) {
             throw new InvalidLoadRequestException("load_amount is not a dollar amount like $123.45: " + value);
         }
-        BigDecimal amount = new BigDecimal(matcher.group(1));
-        if (amount.signum() == 0) {
+        Money amount = Money.of(matcher.group(1));
+        if (!amount.isPositive()) {
             throw new InvalidLoadRequestException("load_amount must be greater than zero");
         }
         return amount;

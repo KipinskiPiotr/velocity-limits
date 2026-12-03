@@ -1,6 +1,16 @@
 package io.github.kipinskipiotr.velocity.limits;
 
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
+import java.util.Objects;
 
-public record VelocityLimits(BigDecimal dailyAmount, BigDecimal weeklyAmount, int dailyCount) {
+public record VelocityLimits(Money dailyAmount, Money weeklyAmount, int dailyCount) {
+
+    public VelocityLimits {
+        Objects.requireNonNull(dailyAmount, "dailyAmount");
+        Objects.requireNonNull(weeklyAmount, "weeklyAmount");
+        if (!dailyAmount.isPositive() || !weeklyAmount.isPositive() || dailyCount <= 0) {
+            throw new IllegalArgumentException("limits must be positive: daily amount %s, weekly amount %s, daily count %d"
+                    .formatted(dailyAmount, weeklyAmount, dailyCount));
+        }
+    }
 }

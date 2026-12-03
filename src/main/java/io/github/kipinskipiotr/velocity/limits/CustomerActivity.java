@@ -1,7 +1,7 @@
 package io.github.kipinskipiotr.velocity.limits;
 
-import java.math.BigDecimal;
+import io.github.kipinskipiotr.velocity.money.Money;
 
 /** Accepted loads of a customer in the day and the week of the attempt being evaluated. */
-public record CustomerActivity(BigDecimal dailyAmount, BigDecimal weeklyAmount, int dailyCount) {
+public record CustomerActivity(Money dailyAmount, Money weeklyAmount, int dailyCount) {
 }
