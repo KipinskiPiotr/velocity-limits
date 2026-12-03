@@ -45,7 +45,8 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 | Case | Response |
 |---|---|
 | Accepted or declined | `200` with `{"id":"15887","customer_id":"528","accepted":true}` |
-| Duplicate `id` of the customer | `200` with the first decision and header `Idempotent-Replayed: true` |
+| Duplicate `id` of the customer, same amount and time | `200` with the first decision and header `Idempotent-Replayed: true` |
+| Duplicate `id` of the customer, different amount or time | `422` problem detail |
 | Invalid request | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
 
 ## Tests
@@ -57,7 +58,7 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 - Unit tests for the time windows, the limit rules, `LoadAttempt` invariants and the input parser.
 - Spring Boot tests of `FundLoadService` against the in-memory database (scenarios from the task, day and week boundaries, duplicates, per-customer limits).
 - Concurrency tests: 10 parallel attempts of one customer accept at most 3 loads, and 10 parallel duplicates are decided once.
-- MockMvc tests of the REST endpoint: decisions, duplicate replay, invalid requests.
+- MockMvc tests of the REST endpoint: decisions, duplicate replay, duplicate with a different payload, invalid requests.
 - An end-to-end test that runs the application on `samples/input.txt` and compares the result with `samples/expected-output.txt` line by line.
 
 CI (GitHub Actions) runs `./mvnw verify` on every push to `main` and every pull request.
@@ -76,7 +77,7 @@ POST request ──┘                                         │              
 | Package | Responsibility |
 |---|---|
 | `file` | File adapter: reads lines, writes one decision per line, `--input` / `--output` handling. |
-| `api` | REST adapter: `POST /api/v1/loads`, duplicate replay, `400` problem details. |
+| `api` | REST adapter: `POST /api/v1/loads`, duplicate replay, `400` / `422` problem details. |
 | `request` | Request format shared by both adapters: JSON fields, validation of `id`, amount and time, response. |
 | `load` | `FundLoadService`: one transaction per attempt; customer lock, duplicate check, activity query, decision, persistence. |
 | `limits` | Limit values and rules. Rules are pure functions, unaware of the database. |
@@ -84,7 +85,7 @@ POST request ──┘                                         │              
 `FundLoadService.process()` per attempt:
 
 1. Create the customer row if missing and lock it (`SELECT ... FOR UPDATE`), so attempts of one customer run one at a time.
-2. If the customer already has an attempt with the same `id`, return the first decision (`Duplicate`).
+2. If the customer already has an attempt with the same `id`, return the first decision (`Duplicate`, or `ConflictingDuplicate` when the amount or time differs).
 3. Get the customer's limits from `CustomerLimitsProvider`.
 4. Sum the customer's **accepted** loads in the day and the week of the attempt with one query.
 5. Run the rules in order (daily count, daily amount, weekly amount); the first broken one declines the load.
@@ -105,7 +106,7 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 ## Decisions and assumptions
 
 - **Duplicates are detected per customer, by `(customer_id, id)`.** The task says a load id is repeated "for a particular user", and the sample input reuses the same `id` for different customers. Deduplicating by `id` alone would skip 15 valid loads in the sample, and 3 later decisions would change as a result.
-- **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. The API replays the first decision, so a client retrying after a timeout gets the same answer; rejecting a different payload with `422` instead would be a small change in the service.
+- **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. The service reports it as `ConflictingDuplicate`: the file skips it like any duplicate, the API answers `422`, so the client learns that its request was not processed. A retry with the same payload gets the first decision again (`200`), so a client retrying after a timeout gets the same answer.
 - **Attempts of one customer are serialized with a row lock.** Without it, two concurrent requests could both read the same activity and both pass a limit, or both insert the same `id`. Locking a `customer` row (instead of e.g. a Java lock) also works across several instances of the service, and attempts of different customers do not wait for each other. The lock is in the service, so every adapter gets it.
 - **A decline is a `200`, not an error.** The request was valid and processed; `accepted: false` is the result.
 - **Only accepted loads count towards the limits**, including the 3 loads per day limit ("loads performed"). Declined attempts are still stored for auditing and troubleshooting.

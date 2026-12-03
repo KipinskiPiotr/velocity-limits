@@ -53,6 +53,7 @@ class LoadFileProcessor {
                 ProcessingResult result = fundLoadService.process(attempt);
                 switch (result) {
                     case ProcessingResult.Duplicate duplicate -> duplicates++;
+                    case ProcessingResult.ConflictingDuplicate duplicate -> duplicates++;
                     case ProcessingResult.Decided decided -> {
                         if (decided.decision().accepted()) {
                             accepted++;

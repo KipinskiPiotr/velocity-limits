@@ -38,8 +38,7 @@ public class FundLoadService {
 
         Optional<RecordedAttempt> previous = repository.findAttempt(attempt.customerId(), attempt.loadId());
         if (previous.isPresent()) {
-            logDuplicate(attempt, previous.get());
-            return new ProcessingResult.Duplicate(previous.get().decision());
+            return duplicate(attempt, previous.get());
         }
 
         VelocityLimits limits = limitsProvider.limitsFor(attempt.customerId());
@@ -59,14 +58,15 @@ public class FundLoadService {
         return new ProcessingResult.Decided(decision);
     }
 
-    private static void logDuplicate(LoadAttempt attempt, RecordedAttempt previous) {
+    private static ProcessingResult duplicate(LoadAttempt attempt, RecordedAttempt previous) {
         if (previous.hasSamePayloadAs(attempt)) {
-            log.info("Duplicate load {} of customer {} ignored", attempt.loadId(), attempt.customerId());
-        } else {
-            log.warn("Duplicate load {} of customer {} ignored, but its payload differs from the first attempt: "
-                            + "amount={} vs {}, time={} vs {}",
-                    attempt.loadId(), attempt.customerId(),
-                    attempt.amount(), previous.attempt().amount(), attempt.time(), previous.attempt().time());
+            log.info("Duplicate load {} of customer {}", attempt.loadId(), attempt.customerId());
+            return new ProcessingResult.Duplicate(previous.decision());
         }
+        log.warn("Duplicate load {} of customer {} with a payload different from the first attempt: "
+                        + "amount={} vs {}, time={} vs {}",
+                attempt.loadId(), attempt.customerId(),
+                attempt.amount(), previous.attempt().amount(), attempt.time(), previous.attempt().time());
+        return new ProcessingResult.ConflictingDuplicate(previous.decision());
     }
 }

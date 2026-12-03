@@ -34,12 +34,15 @@ class LoadController {
     }
 
     @PostMapping
-    ResponseEntity<LoadResponse> load(@RequestBody LoadRequest request) {
+    ResponseEntity<?> load(@RequestBody LoadRequest request) {
         ProcessingResult result = fundLoadService.process(parser.toAttempt(request));
         LoadResponse response = LoadResponse.from(result.decision());
         return switch (result) {
             case ProcessingResult.Decided decided -> ResponseEntity.ok(response);
             case ProcessingResult.Duplicate duplicate -> ResponseEntity.ok().header(REPLAYED_HEADER, "true").body(response);
+            case ProcessingResult.ConflictingDuplicate duplicate -> ResponseEntity.of(ProblemDetail.forStatusAndDetail(
+                    HttpStatus.UNPROCESSABLE_CONTENT,
+                    "load id was already used by this customer with a different amount or time")).build();
         };
     }
 

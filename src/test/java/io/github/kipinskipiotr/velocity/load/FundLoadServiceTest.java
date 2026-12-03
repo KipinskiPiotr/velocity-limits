@@ -90,7 +90,7 @@ class FundLoadServiceTest {
     void duplicateLoadIsIgnoredAndReturnsFirstDecision() {
         accept(load("1", "100", "100.00", MONDAY + "T10:00:00Z"));
 
-        ProcessingResult result = service.process(load("1", "100", "9999.00", MONDAY + "T11:00:00Z"));
+        ProcessingResult result = service.process(load("1", "100", "100.00", MONDAY + "T10:00:00Z"));
 
         assertThat(result).isInstanceOf(ProcessingResult.Duplicate.class);
         assertThat(result.decision().accepted()).isTrue();
@@ -98,14 +98,15 @@ class FundLoadServiceTest {
     }
 
     @Test
-    void warnsWhenDuplicatePayloadDiffersFromFirstAttempt(CapturedOutput output) {
+    void reportsConflictingDuplicateWhenPayloadDiffersFromFirstAttempt(CapturedOutput output) {
         accept(load("1", "100", "100.00", MONDAY + "T10:00:00Z"));
 
-        service.process(load("1", "100", "100.00", MONDAY + "T10:00:00Z"));
-        assertThat(output).doesNotContain("payload differs");
+        ProcessingResult result = service.process(load("1", "100", "250.00", MONDAY + "T10:00:00Z"));
 
-        service.process(load("1", "100", "250.00", MONDAY + "T10:00:00Z"));
-        assertThat(output).contains("WARN").contains("payload differs from the first attempt");
+        assertThat(result).isInstanceOf(ProcessingResult.ConflictingDuplicate.class);
+        assertThat(result.decision().accepted()).isTrue();
+        assertThat(storedAttempts("100")).isEqualTo(1);
+        assertThat(output).contains("WARN").contains("payload different from the first attempt");
     }
 
     @Test

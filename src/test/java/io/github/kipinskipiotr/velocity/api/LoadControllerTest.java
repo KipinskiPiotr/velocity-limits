@@ -44,9 +44,20 @@ class LoadControllerTest {
         post(load("1", "100", "$3000.00", MONDAY + "T10:00:00Z"));
         post(load("2", "100", "$3000.00", MONDAY + "T11:00:00Z"));
 
-        assertThat(post(load("2", "100", "$1.00", MONDAY + "T12:00:00Z"))).hasStatusOk()
+        assertThat(post(load("2", "100", "$3000.00", MONDAY + "T11:00:00Z"))).hasStatusOk()
                 .hasHeader(LoadController.REPLAYED_HEADER, "true")
                 .bodyJson().isEqualTo("{\"id\":\"2\",\"customer_id\":\"100\",\"accepted\":false}");
+    }
+
+    @Test
+    void rejectsDuplicateWithDifferentPayload() {
+        post(load("1", "100", "$100.00", MONDAY + "T10:00:00Z"));
+
+        assertThat(post(load("1", "100", "$200.00", MONDAY + "T10:00:00Z")))
+                .hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson().extractingPath("$.detail")
+                .isEqualTo("load id was already used by this customer with a different amount or time");
     }
 
     @Test
