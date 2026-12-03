@@ -3,6 +3,9 @@ spring:
     name: velocity-limits
   main:
     banner-mode: off
+  mvc:
+    problemdetails:
+      enabled: true
   datasource:
     # PostgreSQL compatibility mode keeps the SQL portable to a real Postgres.
     url: jdbc:h2:mem:velocity;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1

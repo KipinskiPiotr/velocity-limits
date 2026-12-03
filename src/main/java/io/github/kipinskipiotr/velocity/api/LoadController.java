@@ -1,0 +1,51 @@
+package io.github.kipinskipiotr.velocity.api;
+
+import io.github.kipinskipiotr.velocity.load.FundLoadService;
+import io.github.kipinskipiotr.velocity.load.ProcessingResult;
+import io.github.kipinskipiotr.velocity.request.InvalidLoadRequestException;
+import io.github.kipinskipiotr.velocity.request.LoadRequest;
+import io.github.kipinskipiotr.velocity.request.LoadRequestParser;
+import io.github.kipinskipiotr.velocity.request.LoadResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/loads")
+class LoadController {
+
+    static final String REPLAYED_HEADER = "Idempotent-Replayed";
+
+    private static final Logger log = LoggerFactory.getLogger(LoadController.class);
+
+    private final LoadRequestParser parser;
+    private final FundLoadService fundLoadService;
+
+    LoadController(LoadRequestParser parser, FundLoadService fundLoadService) {
+        this.parser = parser;
+        this.fundLoadService = fundLoadService;
+    }
+
+    @PostMapping
+    ResponseEntity<LoadResponse> load(@RequestBody LoadRequest request) {
+        ProcessingResult result = fundLoadService.process(parser.toAttempt(request));
+        LoadResponse response = LoadResponse.from(result.decision());
+        return switch (result) {
+            case ProcessingResult.Decided decided -> ResponseEntity.ok(response);
+            case ProcessingResult.Duplicate duplicate -> ResponseEntity.ok().header(REPLAYED_HEADER, "true").body(response);
+        };
+    }
+
+    @ExceptionHandler(InvalidLoadRequestException.class)
+    ProblemDetail invalidRequest(InvalidLoadRequestException e) {
+        log.warn("Rejecting invalid load request: {}", e.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+}
