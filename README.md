@@ -149,6 +149,7 @@ ORDER BY attempted_at;
 
 What I would add before running this as a real service:
 
+- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, and there is no timeout, so a burst of requests of one customer could use up the pool and delay other customers. On PostgreSQL I would set `lock_timeout` (answering `503` / `429` when it expires) and limit concurrent requests per customer; partitioning by `customer_id` (below) removes the contention altogether.
 - **Kafka consumer** partitioned by `customer_id`, which also keeps per-customer ordering, as another thin adapter on top of `FundLoadService`.
 - **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.
