@@ -13,12 +13,16 @@ import org.springframework.context.ConfigurableApplicationContext;
 public class VelocityLimitsApplication {
 
     public static void main(String[] args) {
-        boolean fileMode = Arrays.stream(args).anyMatch(arg -> arg.startsWith("--input"));
+        boolean fileMode = isFileMode(args);
         ConfigurableApplicationContext context = new SpringApplicationBuilder(VelocityLimitsApplication.class)
                 .web(fileMode ? WebApplicationType.NONE : WebApplicationType.SERVLET)
                 .run(args);
         if (fileMode) {
             System.exit(SpringApplication.exit(context));
         }
+    }
+
+    static boolean isFileMode(String[] args) {
+        return Arrays.stream(args).anyMatch(arg -> arg.startsWith("--input="));
     }
 }

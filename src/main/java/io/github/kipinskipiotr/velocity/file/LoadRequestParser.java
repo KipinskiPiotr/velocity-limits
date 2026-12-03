@@ -71,7 +71,7 @@ class LoadRequestParser {
         try {
             return Instant.parse(value);
         } catch (DateTimeParseException e) {
-            throw new InvalidLoadRequestException("time is not an ISO-8601 UTC timestamp: " + value, e);
+            throw new InvalidLoadRequestException("time is not an ISO-8601 timestamp (e.g. 2000-01-01T00:00:00Z): " + value, e);
         }
     }
 }
