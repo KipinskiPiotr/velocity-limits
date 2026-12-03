@@ -14,9 +14,9 @@ class VelocityLimitsApplicationTest {
     JdbcClient jdbc;
 
     @Test
-    void startsWithDatabaseConnection() {
-        Integer result = jdbc.sql("SELECT 1").query(Integer.class).single();
+    void startsWithMigratedSchema() {
+        Long attempts = jdbc.sql("SELECT COUNT(*) FROM load_attempt").query(Long.class).single();
 
-        assertThat(result).isEqualTo(1);
+        assertThat(attempts).isZero();
     }
 }

@@ -8,3 +8,9 @@ spring:
     url: jdbc:h2:mem:velocity;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
+
+velocity:
+  limits:
+    daily-amount: "5000.00"
+    weekly-amount: "20000.00"
+    daily-count: 3
