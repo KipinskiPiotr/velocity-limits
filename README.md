@@ -127,3 +127,7 @@ What I would add before running this as a real service:
 - **Out-of-order events**: decisions already made are not revisited; ordering would have to be guaranteed per customer upstream.
 - **Observability**: metrics for accepted, declined (by reason) and invalid loads, and structured JSON logs.
 - **Data protection**: customer ids and amounts in logs may need masking depending on the compliance requirements.
+
+## AI usage
+
+Built with Claude Code as a pair programmer; I made the design decisions and reviewed every change.
