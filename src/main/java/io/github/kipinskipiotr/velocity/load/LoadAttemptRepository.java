@@ -18,6 +18,20 @@ class LoadAttemptRepository {
         this.jdbc = jdbc;
     }
 
+    void createCustomerIfMissing(String customerId) {
+        jdbc.sql("INSERT INTO customer (id) VALUES (:id) ON CONFLICT DO NOTHING")
+                .param("id", customerId)
+                .update();
+    }
+
+    /** Blocks until other transactions holding the lock of this customer commit or roll back. */
+    void lockCustomer(String customerId) {
+        jdbc.sql("SELECT id FROM customer WHERE id = :id FOR UPDATE")
+                .param("id", customerId)
+                .query(String.class)
+                .single();
+    }
+
     Optional<RecordedAttempt> findAttempt(String customerId, String loadId) {
         return jdbc.sql("""
                         SELECT load_id, customer_id, amount, attempted_at, accepted, decline_reason

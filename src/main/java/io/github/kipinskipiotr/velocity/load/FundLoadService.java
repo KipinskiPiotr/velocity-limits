@@ -10,6 +10,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Decides on load attempts. Each attempt runs in one transaction that first locks the customer, so concurrent
+ * attempts of the same customer are evaluated one after another and cannot both use the same remaining limit.
+ * Attempts of different customers do not block each other.
+ */
 @Service
 public class FundLoadService {
 
@@ -28,6 +33,9 @@ public class FundLoadService {
 
     @Transactional
     public ProcessingResult process(LoadAttempt attempt) {
+        repository.createCustomerIfMissing(attempt.customerId());
+        repository.lockCustomer(attempt.customerId());
+
         Optional<RecordedAttempt> previous = repository.findAttempt(attempt.customerId(), attempt.loadId());
         if (previous.isPresent()) {
             logDuplicate(attempt, previous.get());
