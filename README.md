@@ -85,6 +85,7 @@ POST request ──┘                                         │              
 | `load` | `FundLoadService`: one transaction per attempt; customer lock, duplicate check, activity query, decision, persistence. |
 | `limits` | Limit values and rules. Rules are pure functions, unaware of the database. |
 | `money` | `Money` value object used for every amount. |
+| `config` | H2 TCP server for inspecting the database, `local` profile only. |
 
 `FundLoadService.process()` per attempt:
 
@@ -97,15 +98,31 @@ POST request ──┘                                         │              
 
 ### Database
 
-An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
+An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway (`src/main/resources/db/migration`). Resulting schema (constraint names omitted):
 
-`customer` has one row per customer and exists to be locked. `load_attempt` stores every processed attempt:
+```sql
+-- One row per customer, locked with SELECT ... FOR UPDATE to serialize the attempts of a customer.
+CREATE TABLE customer (
+    id         VARCHAR(64)              PRIMARY KEY,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
-- `UNIQUE (customer_id, load_id)` backs up the duplicate check at the database level.
-- `NUMERIC(19, 2)` amount with `CHECK (amount > 0)`.
-- `decline_reason` is required exactly when `accepted` is false (`CHECK`).
-- Index on `(customer_id, attempted_at)` serves the day and week query as a single range scan.
-- Foreign key to `customer`.
+-- Every processed attempt, accepted or declined.
+CREATE TABLE load_attempt (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    load_id        VARCHAR(64)              NOT NULL,
+    customer_id    VARCHAR(64)              NOT NULL REFERENCES customer (id),
+    amount         NUMERIC(19, 2)           NOT NULL CHECK (amount > 0),
+    attempted_at   TIMESTAMP WITH TIME ZONE NOT NULL,  -- time from the request, used for the windows
+    accepted       BOOLEAN                  NOT NULL,
+    decline_reason VARCHAR(32),                        -- set exactly when accepted is false (CHECK)
+    processed_at   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (customer_id, load_id)                      -- backs up the duplicate check
+);
+
+-- Serves the day and week query as a single range scan.
+CREATE INDEX ix_load_attempt_customer_time ON load_attempt (customer_id, attempted_at);
+```
 
 ## Decisions and assumptions
 
