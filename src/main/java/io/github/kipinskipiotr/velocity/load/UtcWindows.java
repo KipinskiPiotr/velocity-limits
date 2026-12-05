@@ -7,9 +7,9 @@ import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 
 /** Day and week containing a given instant, as half-open [start, end) ranges. Weeks start on Monday, both in UTC. */
-public record UtcWindows(Instant dayStart, Instant dayEnd, Instant weekStart, Instant weekEnd) {
+record UtcWindows(Instant dayStart, Instant dayEnd, Instant weekStart, Instant weekEnd) {
 
-    public static UtcWindows of(Instant time) {
+    static UtcWindows of(Instant time) {
         LocalDate day = LocalDate.ofInstant(time, ZoneOffset.UTC);
         LocalDate monday = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         return new UtcWindows(

@@ -1,6 +1,7 @@
 package io.github.kipinskipiotr.velocity.file;
 
 import java.io.BufferedReader;
+import java.io.FilterWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
@@ -56,7 +57,7 @@ class LoadFileCommand implements ApplicationRunner {
         return values.getFirst();
     }
 
-    private static final class NonClosingWriter extends java.io.FilterWriter {
+    private static final class NonClosingWriter extends FilterWriter {
 
         NonClosingWriter(Writer out) {
             super(out);
