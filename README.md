@@ -120,7 +120,7 @@ CREATE TABLE load_attempt (
     UNIQUE (customer_id, load_id)                      -- backs up the duplicate check
 );
 
--- Serves the day and week query as a single range scan.
+-- Finds the attempts of a customer in the day and week range without scanning the table.
 CREATE INDEX ix_load_attempt_customer_time ON load_attempt (customer_id, attempted_at);
 ```
 
