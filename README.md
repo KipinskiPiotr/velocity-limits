@@ -154,7 +154,10 @@ ORDER BY attempted_at;
 What I would add before running this as a real service:
 
 - **Event time from the client.** Windows use the `time` sent in the request, which is right for the file, but an API client could send a past or future time to land in an empty window and get around the limits. A real-time API would use the server's time, or reject times too far from it.
-- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, so a burst of requests of one customer could use up the pool and delay other customers. H2 gives up after its default lock timeout of about 2 seconds (the API then answers `500`); PostgreSQL waits indefinitely by default. On PostgreSQL I would set `lock_timeout` (answering `503` / `429` when it expires) and limit concurrent requests per customer; partitioning by `customer_id` (below) removes the contention altogether.
+- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, so a burst of requests of one customer could use up the pool and delay other customers. H2 gives up after its default lock timeout of about 2 seconds (the API then answers `500`); PostgreSQL waits indefinitely by default. Ways to bound it, which can be combined:
+  - a short `lock_timeout` on PostgreSQL, answering `503` / `429` when it expires instead of waiting;
+  - rate limiting per customer at the API gateway, which also stops one client from flooding the service;
+  - a queue partitioned by `customer_id` (Kafka, below), where one consumer handles a customer's loads in order, so there is nothing to wait for.
 - **Kafka consumer** partitioned by `customer_id`, which also keeps per-customer ordering, as another thin adapter on top of `FundLoadService`.
 - **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.
