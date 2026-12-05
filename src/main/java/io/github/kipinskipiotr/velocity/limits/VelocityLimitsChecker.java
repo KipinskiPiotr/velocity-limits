@@ -8,15 +8,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class VelocityLimitsChecker {
 
-    private final List<VelocityRule> rules;
+    /** The order decides which decline reason is stored when a load breaks several limits. */
+    private static final List<VelocityRule> RULES = List.of(
+            new DailyCountRule(),
+            new DailyAmountRule(),
+            new WeeklyAmountRule());
 
-    public VelocityLimitsChecker(List<VelocityRule> rules) {
-        this.rules = List.copyOf(rules);
-    }
-
-    /** Returns the reason from the first rule, in {@code @Order}, that the load would break. */
     public Optional<DeclineReason> firstViolation(Money amount, CustomerActivity activity, VelocityLimits limits) {
-        return rules.stream()
+        return RULES.stream()
                 .map(rule -> rule.check(amount, activity, limits))
                 .flatMap(Optional::stream)
                 .findFirst();

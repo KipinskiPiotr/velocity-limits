@@ -3,7 +3,6 @@ package io.github.kipinskipiotr.velocity.limits;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kipinskipiotr.velocity.money.Money;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -12,8 +11,7 @@ class VelocityLimitsCheckerTest {
 
     private static final VelocityLimits LIMITS = new VelocityLimits(Money.of("5000.00"), Money.of("20000.00"), 3);
 
-    private final VelocityLimitsChecker checker = new VelocityLimitsChecker(
-            List.of(new DailyCountRule(), new DailyAmountRule(), new WeeklyAmountRule()));
+    private final VelocityLimitsChecker checker = new VelocityLimitsChecker();
 
     @ParameterizedTest
     @CsvSource({
