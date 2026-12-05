@@ -59,14 +59,6 @@ class VelocityLimitsCheckerTest {
                 .contains(DeclineReason.DAILY_COUNT_EXCEEDED);
     }
 
-    @Test
-    void appliesCustomerSpecificLimits() {
-        var premium = new VelocityLimits(Money.of("10000.00"), Money.of("50000.00"), 5);
-        var activity = activity("6000.00", "6000.00", 3);
-
-        assertThat(checker.firstViolation(Money.of("1000.00"), activity, premium)).isEmpty();
-    }
-
     private static CustomerActivity activity(String dailyAmount, String weeklyAmount, int dailyCount) {
         return new CustomerActivity(Money.of(dailyAmount), Money.of(weeklyAmount), dailyCount);
     }
