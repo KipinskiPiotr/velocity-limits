@@ -50,6 +50,8 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 | Invalid field | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
 | Body that is not a JSON load request | `400` problem detail saying which fields are expected |
 
+A decline is a `200`, not an error: the request was valid and processed, and `accepted: false` is the result. A retry with the same payload gets the first decision again, so a client retrying after a timeout gets the same answer. A different payload under a used `id` gets a `422`, so the client learns that its request was not processed.
+
 ## Tests
 
 ```bash
@@ -69,7 +71,7 @@ CI (GitHub Actions) runs `./mvnw verify` on every push to `main` and every pull 
 ```
 input line   ──┐                                                                                   ┌─> output line
                ├─> LoadRequestParser ──> LoadAttempt ──> FundLoadService ──> ProcessingResult ─────┤
-POST request ──┘                                         │                   (Decided | Duplicate) └─> HTTP response
+POST request ──┘                                         │                                         └─> HTTP response
                                                          ├─ LoadAttemptRepository   (JdbcClient, H2, row lock)
                                                          ├─ CustomerLimitsProvider  (limits of the customer)
                                                          └─ VelocityLimitsChecker   (VelocityRule × 3)
@@ -107,24 +109,28 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 
 ## Decisions and assumptions
 
+### Business rules
+
 - **Duplicates are detected per customer, by `(customer_id, id)`.** The task says a load id is repeated "for a particular user", and the sample input reuses the same `id` for different customers. Deduplicating by `id` alone would skip 15 valid loads in the sample, and 3 later decisions would change as a result.
-- **An invalid line does not take up its `id`.** It is never stored, so a later valid line with the same `id` is processed as the first one, not skipped as a duplicate.
-- **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. The service reports it as `ConflictingDuplicate`: the file skips it like any duplicate, the API answers `422`, so the client learns that its request was not processed. A retry with the same payload gets the first decision again (`200`), so a client retrying after a timeout gets the same answer.
-- **Attempts of one customer are serialized with a row lock.** Without it, two concurrent requests could both read the same activity and both pass a limit, or both insert the same `id`. Locking a `customer` row (instead of e.g. a Java lock) also works across several instances of the service, and attempts of different customers do not wait for each other. The lock is in the service, so every adapter gets it.
-- **A decline is a `200`, not an error.** The request was valid and processed; `accepted: false` is the result.
+- **A repeated `id` is ignored even if its amount or time differs**, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry.
 - **Only accepted loads count towards the limits**, including the 3 loads per day limit ("loads performed"). Declined attempts are still stored for auditing and troubleshooting.
 - **Reaching a limit exactly is allowed**: $5,000 in a day is accepted, $5,000.01 is not.
-- **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. The input is assumed to be in chronological order, as the task states. Times with an offset (`+02:00`) are converted to UTC, and times are kept to the microsecond, the precision of the database, so a retry compares equal to the stored attempt.
-- **Every amount is a `Money` value object**: load amounts, limits and sums of accepted loads. It wraps a `BigDecimal` kept at a scale of 2, so `5000`, `5000.0` and `5000.00` are equal (`BigDecimal.equals` would say they are not), and fractions of cents are rejected in one place. Rules read as `activity.dailyAmount().plus(amount).isGreaterThan(limits.dailyAmount())`. `long` cents would also work, but currencies differ in minor units (JPY 0, BHD 3), so a decimal that can carry its currency is the more general model.
-- **`Money` has no currency yet.** The input only has `$` amounts, and the database and limits are USD only, so a currency field would always be USD. Multiple currencies would add `Currency` to `Money` (scale from `Currency.getDefaultFractionDigits()`, `plus` and comparisons rejecting different currencies), a currency column and limits per currency. Exchange rates would be needed only if a load in one currency had to count towards a limit in another.
+- **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. Times with an offset (`+02:00`) are converted to UTC. The input is assumed to be in chronological order, as the task states.
+- **When several limits are broken, the first rule in order is stored** as the decline reason.
+
+### Technical decisions
+
+- **Attempts of one customer are serialized with a row lock.** Without it, two concurrent requests could both read the same activity and both pass a limit, or both insert the same `id`. Locking a `customer` row (instead of e.g. a Java lock) also works across several instances of the service, and attempts of different customers do not wait for each other. The lock is in the service, so every adapter gets it.
+- **Every amount is a `Money` value object**: load amounts, limits and sums of accepted loads. It wraps a `BigDecimal` kept at a scale of 2, so `5000`, `5000.0` and `5000.00` are equal (`BigDecimal.equals` would say they are not), and fractions of cents are rejected in one place. `long` cents would also work, but currencies differ in minor units (JPY 0, BHD 3), so a decimal that can carry its currency is the more general model.
+- **`Money` has no currency yet**, because the input, the database and the limits are USD only (see Production considerations).
 - **Limits come from configuration** (`velocity.limits.*`, bound directly to `VelocityLimits`, which rejects missing or non-positive limits, so a wrong value stops the application at startup) through `CustomerLimitsProvider.limitsFor(customerId)`. Real limits would depend on the customer's plan, which this service does not own; the interface is where a lookup in the account service would plug in.
 - **Plain SQL through `JdbcClient` instead of JPA.** The core query is an aggregation over a time range, which reads best as SQL, and there are no relationships or object graphs that an ORM would help with.
-- **Invalid input lines are logged and skipped** (no output line), and processing continues. Any other failure, e.g. a database error, stops processing, because every later decision depends on the state left by earlier ones. This approach was confirmed with the hiring team.
-- **When several limits are broken, the first rule in order is stored** as the decline reason.
 
 ## Error handling and logging
 
-- An invalid line (malformed JSON, missing field, id longer than 64 characters, amount not like `$123.45` or not positive, invalid timestamp) produces a `WARN` with the line number and the reason.
+- An invalid line (malformed JSON, missing field, id longer than 64 characters, amount not like `$123.45` or not positive, invalid timestamp) produces a `WARN` with the line number and the reason, is skipped (no output line), and processing continues. This approach was confirmed with the hiring team.
+- An invalid line is never stored, so it does not take up its `id`: a later valid line with the same `id` is processed as the first one.
+- Any other failure, e.g. a database error, stops processing, because every later decision depends on the state left by earlier ones.
 - The API rejects the same invalid requests with a `400` problem detail and logs them as `WARN`, including a body that cannot be read as JSON (with the parser's reason).
 - Every log line written while processing a line carries its number (`[line=42]`), including logs from the service.
 - Declined loads are logged at `INFO` with the reason, the amount and the customer's current activity; accepted loads at `DEBUG`.
@@ -162,7 +168,7 @@ What I would add before running this as a real service:
 - **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.
 - **Limits per plan** from the account service, cached, behind `CustomerLimitsProvider`.
-- **Multiple currencies**: see the `Money` decision above.
+- **Multiple currencies**: `Currency` in `Money` (scale from `Currency.getDefaultFractionDigits()`, `plus` and comparisons rejecting different currencies), a currency column and limits per currency. Exchange rates would be needed only if a load in one currency had to count towards a limit in another.
 - **Out-of-order events**: decisions already made are not revisited; ordering would have to be guaranteed per customer upstream.
 - **Observability**: metrics for accepted, declined (by reason) and invalid loads, and structured JSON logs.
 - **Data protection**: customer ids and amounts in logs may need masking depending on the compliance requirements.
