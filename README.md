@@ -48,7 +48,7 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 | Duplicate `id` of the customer, same amount and time | `200` with the first decision and header `Idempotent-Replayed: true` |
 | Duplicate `id` of the customer, different amount or time | `422` problem detail |
 | Invalid field | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
-| Body that is not valid JSON | `400` problem detail with Spring's generic `detail` |
+| Body that is not a JSON load request | `400` problem detail saying which fields are expected |
 
 ## Tests
 
@@ -125,7 +125,7 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 ## Error handling and logging
 
 - An invalid line (malformed JSON, missing field, id longer than 64 characters, amount not like `$123.45` or not positive, invalid timestamp) produces a `WARN` with the line number and the reason.
-- The API rejects the same invalid requests with a `400` problem detail and logs invalid field values as `WARN`.
+- The API rejects the same invalid requests with a `400` problem detail and logs them as `WARN`, including a body that cannot be read as JSON (with the parser's reason).
 - Every log line written while processing a line carries its number (`[line=42]`), including logs from the service.
 - Declined loads are logged at `INFO` with the reason, the amount and the customer's current activity; accepted loads at `DEBUG`.
 - A summary is logged at the end: accepted, declined, duplicates and invalid lines.
