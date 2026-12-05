@@ -69,7 +69,7 @@ CI (GitHub Actions) runs `./mvnw verify` on every push to `main` and every pull 
 ```
 input line   ──┐                                                                                   ┌─> output line
                ├─> LoadRequestParser ──> LoadAttempt ──> FundLoadService ──> ProcessingResult ─────┤
-POST request ──┘                                         │                   (Decided | Duplicate) └─> HTTP response
+POST request ──┘                                         │                                         └─> HTTP response
                                                          ├─ LoadAttemptRepository   (JdbcClient, H2, row lock)
                                                          ├─ CustomerLimitsProvider  (limits of the customer)
                                                          └─ VelocityLimitsChecker   (VelocityRule × 3)
