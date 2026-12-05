@@ -69,6 +69,15 @@ class FundLoadServiceTest {
     }
 
     @Test
+    void declinedLoadsDoNotCountTowardsDailyLoadCount() {
+        accept(load("1", "100", "3000.00", MONDAY + "T10:00:00Z"));
+        assertDeclined(load("2", "100", "3000.00", MONDAY + "T11:00:00Z"), DeclineReason.DAILY_AMOUNT_EXCEEDED);
+        accept(load("3", "100", "100.00", MONDAY + "T12:00:00Z"));
+
+        accept(load("4", "100", "100.00", MONDAY + "T13:00:00Z"));
+    }
+
+    @Test
     void dailyLimitsResetAtMidnightUtc() {
         accept(load("1", "100", "5000.00", MONDAY + "T23:59:59Z"));
 
@@ -95,6 +104,15 @@ class FundLoadServiceTest {
         assertThat(result).isInstanceOf(ProcessingResult.Duplicate.class);
         assertThat(result.decision().accepted()).isTrue();
         assertThat(storedAttempts("100")).isEqualTo(1);
+    }
+
+    @Test
+    void duplicateWithSubMicrosecondTimeIsNotAConflict() {
+        accept(load("1", "100", "100.00", MONDAY + "T10:00:00.123456789Z"));
+
+        ProcessingResult result = service.process(load("1", "100", "100.00", MONDAY + "T10:00:00.123456789Z"));
+
+        assertThat(result).isInstanceOf(ProcessingResult.Duplicate.class);
     }
 
     @Test

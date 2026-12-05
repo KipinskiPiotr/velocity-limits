@@ -2,7 +2,9 @@ package io.github.kipinskipiotr.velocity.limits;
 
 import io.github.kipinskipiotr.velocity.money.Money;
 import java.util.Objects;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 
+@ConfigurationProperties("velocity.limits")
 public record VelocityLimits(Money dailyAmount, Money weeklyAmount, int dailyCount) {
 
     public VelocityLimits {

@@ -3,8 +3,11 @@ package io.github.kipinskipiotr.velocity.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -15,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@ExtendWith(OutputCaptureExtension.class)
 class LoadControllerTest {
 
     private static final String MONDAY = "2000-01-03";
@@ -70,9 +74,11 @@ class LoadControllerTest {
     }
 
     @Test
-    void rejectsMalformedJsonWithProblemDetail() {
+    void rejectsMalformedJsonWithProblemDetail(CapturedOutput output) {
         assertThat(post("{\"id\":\"1\",")).hasStatus(HttpStatus.BAD_REQUEST)
-                .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson().extractingPath("$.detail").isEqualTo(LoadController.UNREADABLE_REQUEST);
+        assertThat(output).contains("WARN").contains("Rejecting unreadable load request");
     }
 
     private MvcTestResult post(String body) {

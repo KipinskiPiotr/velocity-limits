@@ -47,7 +47,8 @@ curl -i localhost:8080/api/v1/loads -H 'Content-Type: application/json' \
 | Accepted or declined | `200` with `{"id":"15887","customer_id":"528","accepted":true}` |
 | Duplicate `id` of the customer, same amount and time | `200` with the first decision and header `Idempotent-Replayed: true` |
 | Duplicate `id` of the customer, different amount or time | `422` problem detail |
-| Invalid request | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
+| Invalid field | `400` problem detail (`application/problem+json`), `detail` has the same message as the file log |
+| Body that is not a JSON load request | `400` problem detail saying which fields are expected |
 
 ## Tests
 
@@ -107,15 +108,16 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 ## Decisions and assumptions
 
 - **Duplicates are detected per customer, by `(customer_id, id)`.** The task says a load id is repeated "for a particular user", and the sample input reuses the same `id` for different customers. Deduplicating by `id` alone would skip 15 valid loads in the sample, and 3 later decisions would change as a result.
+- **An invalid line does not take up its `id`.** It is never stored, so a later valid line with the same `id` is processed as the first one, not skipped as a duplicate.
 - **The load `id` works like an idempotency key scoped to the customer.** A repeated id is ignored even if its amount or time differs, as the task requires. A different payload is logged as a warning, because it is more likely a client bug than a retry. The service reports it as `ConflictingDuplicate`: the file skips it like any duplicate, the API answers `422`, so the client learns that its request was not processed. A retry with the same payload gets the first decision again (`200`), so a client retrying after a timeout gets the same answer.
 - **Attempts of one customer are serialized with a row lock.** Without it, two concurrent requests could both read the same activity and both pass a limit, or both insert the same `id`. Locking a `customer` row (instead of e.g. a Java lock) also works across several instances of the service, and attempts of different customers do not wait for each other. The lock is in the service, so every adapter gets it.
 - **A decline is a `200`, not an error.** The request was valid and processed; `accepted: false` is the result.
 - **Only accepted loads count towards the limits**, including the 3 loads per day limit ("loads performed"). Declined attempts are still stored for auditing and troubleshooting.
 - **Reaching a limit exactly is allowed**: $5,000 in a day is accepted, $5,000.01 is not.
-- **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. The input is assumed to be in chronological order, as the task states.
+- **Windows are computed from the event time, not the processing time**, as half-open ranges `[start, end)` in UTC. The input is assumed to be in chronological order, as the task states. Times with an offset (`+02:00`) are converted to UTC, and times are kept to the microsecond, the precision of the database, so a retry compares equal to the stored attempt.
 - **Every amount is a `Money` value object**: load amounts, limits and sums of accepted loads. It wraps a `BigDecimal` kept at a scale of 2, so `5000`, `5000.0` and `5000.00` are equal (`BigDecimal.equals` would say they are not), and fractions of cents are rejected in one place. Rules read as `activity.dailyAmount().plus(amount).isGreaterThan(limits.dailyAmount())`. `long` cents would also work, but currencies differ in minor units (JPY 0, BHD 3), so a decimal that can carry its currency is the more general model.
 - **`Money` has no currency yet.** The input only has `$` amounts, and the database and limits are USD only, so a currency field would always be USD. Multiple currencies would add `Currency` to `Money` (scale from `Currency.getDefaultFractionDigits()`, `plus` and comparisons rejecting different currencies), a currency column and limits per currency. Exchange rates would be needed only if a load in one currency had to count towards a limit in another.
-- **Limits come from configuration** (`velocity.limits.*`; `VelocityLimits` rejects non-positive limits, so the application fails at startup) through `CustomerLimitsProvider.limitsFor(customerId)`. Real limits would depend on the customer's plan, which this service does not own; the interface is where a lookup in the account service would plug in.
+- **Limits come from configuration** (`velocity.limits.*`, bound directly to `VelocityLimits`, which rejects missing or non-positive limits, so a wrong value stops the application at startup) through `CustomerLimitsProvider.limitsFor(customerId)`. Real limits would depend on the customer's plan, which this service does not own; the interface is where a lookup in the account service would plug in.
 - **Plain SQL through `JdbcClient` instead of JPA.** The core query is an aggregation over a time range, which reads best as SQL, and there are no relationships or object graphs that an ORM would help with.
 - **Invalid input lines are logged and skipped** (no output line), and processing continues. Any other failure, e.g. a database error, stops processing, because every later decision depends on the state left by earlier ones. This approach was confirmed with the hiring team.
 - **When several limits are broken, the first rule in order is stored** as the decline reason.
@@ -123,7 +125,7 @@ An in-memory H2 database in PostgreSQL compatibility mode, migrated by Flyway.
 ## Error handling and logging
 
 - An invalid line (malformed JSON, missing field, id longer than 64 characters, amount not like `$123.45` or not positive, invalid timestamp) produces a `WARN` with the line number and the reason.
-- The API rejects the same invalid requests with a `400` problem detail and logs invalid field values as `WARN`.
+- The API rejects the same invalid requests with a `400` problem detail and logs them as `WARN`, including a body that cannot be read as JSON (with the parser's reason).
 - Every log line written while processing a line carries its number (`[line=42]`), including logs from the service.
 - Declined loads are logged at `INFO` with the reason, the amount and the customer's current activity; accepted loads at `DEBUG`.
 - A summary is logged at the end: accepted, declined, duplicates and invalid lines.
@@ -151,7 +153,11 @@ ORDER BY attempted_at;
 
 What I would add before running this as a real service:
 
-- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, and there is no timeout, so a burst of requests of one customer could use up the pool and delay other customers. On PostgreSQL I would set `lock_timeout` (answering `503` / `429` when it expires) and limit concurrent requests per customer; partitioning by `customer_id` (below) removes the contention altogether.
+- **Event time from the client.** Windows use the `time` sent in the request, which is right for the file, but an API client could send a past or future time to land in an empty window and get around the limits. A real-time API would use the server's time, or reject times too far from it.
+- **Lock waits.** A transaction waiting for the customer lock holds a pooled connection, so a burst of requests of one customer could use up the pool and delay other customers. H2 gives up after its default lock timeout of about 2 seconds (the API then answers `500`); PostgreSQL waits indefinitely by default. Ways to bound it, which can be combined:
+  - a short `lock_timeout` on PostgreSQL, answering `503` / `429` when it expires instead of waiting;
+  - rate limiting per customer at the API gateway, which also stops one client from flooding the service;
+  - a queue partitioned by `customer_id` (Kafka, below), where one consumer handles a customer's loads in order, so there is nothing to wait for.
 - **Kafka consumer** partitioned by `customer_id`, which also keeps per-customer ordering, as another thin adapter on top of `FundLoadService`.
 - **API security**: authentication, and checking that the caller may load funds for the given customer.
 - **Persistent database.** PostgreSQL instead of H2 (the SQL already runs in PostgreSQL mode), with Testcontainers in tests.

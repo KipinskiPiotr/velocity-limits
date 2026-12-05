@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 class LoadController {
 
     static final String REPLAYED_HEADER = "Idempotent-Replayed";
+    static final String UNREADABLE_REQUEST =
+            "request body must be a JSON object with id, customer_id, load_amount and time";
 
     private static final Logger log = LoggerFactory.getLogger(LoadController.class);
 
@@ -50,5 +53,11 @@ class LoadController {
     ProblemDetail invalidRequest(InvalidLoadRequestException e) {
         log.warn("Rejecting invalid load request: {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ProblemDetail unreadableRequest(HttpMessageNotReadableException e) {
+        log.warn("Rejecting unreadable load request: {}", e.getMostSpecificCause().getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, UNREADABLE_REQUEST);
     }
 }
