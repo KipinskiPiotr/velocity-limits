@@ -98,6 +98,15 @@ class FundLoadServiceTest {
     }
 
     @Test
+    void duplicateWithSubMicrosecondTimeIsNotAConflict() {
+        accept(load("1", "100", "100.00", MONDAY + "T10:00:00.123456789Z"));
+
+        ProcessingResult result = service.process(load("1", "100", "100.00", MONDAY + "T10:00:00.123456789Z"));
+
+        assertThat(result).isInstanceOf(ProcessingResult.Duplicate.class);
+    }
+
+    @Test
     void reportsConflictingDuplicateWhenPayloadDiffersFromFirstAttempt(CapturedOutput output) {
         accept(load("1", "100", "100.00", MONDAY + "T10:00:00Z"));
 
