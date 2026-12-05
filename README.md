@@ -113,7 +113,7 @@ CREATE TABLE load_attempt (
     load_id        VARCHAR(64)              NOT NULL,
     customer_id    VARCHAR(64)              NOT NULL REFERENCES customer (id),
     amount         NUMERIC(19, 2)           NOT NULL CHECK (amount > 0),
-    attempted_at   TIMESTAMP WITH TIME ZONE NOT NULL,  -- time from the request, used for the windows
+    attempted_at   TIMESTAMP WITH TIME ZONE NOT NULL,  -- event time from the input line or request, used for the windows
     accepted       BOOLEAN                  NOT NULL,
     decline_reason VARCHAR(32),                        -- set exactly when accepted is false (CHECK)
     processed_at   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
